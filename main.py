@@ -159,7 +159,7 @@ class MiaoLiQQChannel(NcatBotPlugin):
 		
 		self.logger.info(f"{PLUGIN_NAME} 已卸载")
 	
-	async def on_agent_start_budget(self, *args) -> None:
+	async def on_agent_start_budget(self, state, runtime) -> None:
 		
 		"""一轮跑图开始 清空这个会话的发送计数"""
 		
@@ -169,7 +169,7 @@ class MiaoLiQQChannel(NcatBotPlugin):
 		
 		return None
 	
-	async def on_agent_end_budget(self, *args) -> None:
+	async def on_agent_end_budget(self, state, runtime) -> None:
 		
 		"""回合结束 把这个会话的计数删掉"""
 		

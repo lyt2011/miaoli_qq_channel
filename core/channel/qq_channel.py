@@ -164,8 +164,12 @@ class QQChannel(BaseChannel):
 		if isinstance(social, SocialStore):
 			social.on_reply_finished(thread_id, sent, now, config)
 		
-		if not sent or not seq_end:
+		if not seq_end:
 			return None
+		
+		# 一条都没发出去也推进水位：否则跟随会把同一批未读反复提交、反复重跑重发
+		if not sent:
+			LOGGER.warning(f"{thread_id} 本轮一条都没发出去 放弃重试 水位推进到 {seq_end}")
 		
 		buffers = store_recall(MESSAGE_BUFFER, default=None)
 		if buffers is not None:
