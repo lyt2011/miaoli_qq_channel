@@ -5,7 +5,7 @@ import time
 import logging
 
 from .policy	import REASON_LABEL
-from .state		import SocialStore
+from .state		import SocialStore, WakeReason
 
 
 LOGGER = logging.getLogger("miaoli_qq_channel/scheduler")
@@ -106,6 +106,13 @@ class Scheduler:
 		decision = social.decide(thread_id, now, config)
 		if decision is None:
 			return False
+		
+		# 跟随开窗加冷却：热闹的群里否则每 30 秒就接一次话 看着像刷屏
+		if decision.reason is WakeReason.FOLLOW:
+			session = social.session(thread_id)
+			cooldown = config.follow.reply_cooldown_seconds
+			if session.last_reply_at and now - session.last_reply_at < cooldown:
+				return False
 		
 		entries = self.buffers.take(thread_id, limit=config.snapshot.unread_limit)
 		if not entries:

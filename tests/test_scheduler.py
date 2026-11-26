@@ -204,3 +204,17 @@ def test_full_ready_buffer_blocks_submit(monkeypatch):
 	
 	assert harness.scheduler.tick(now=109.0) == 0
 	assert harness.ready == []
+
+
+def test_follow_reply_cooldown_blocks_next_window(monkeypatch):
+	harness = Harness(monkeypatch, enable_follow=True, follow_reply_cooldown_seconds=60.0)
+	harness.feed(FakeEvent(at_me=True), True, 100.0)
+	assert harness.scheduler.tick(now=109.0) == 1
+	harness.drain()
+	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	
+	# 冷却期内的跟随消息不提交
+	harness.feed(FakeEvent(text="接着说"), False, 120.0)
+	assert harness.scheduler.tick(now=131.0) == 0
+	# 冷却结束（110 + 60）后才放行
+	assert harness.scheduler.tick(now=171.0) == 1

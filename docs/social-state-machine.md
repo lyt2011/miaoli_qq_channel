@@ -125,7 +125,7 @@ class SessionBuffer:
 | 状态 | 含义 | 行为 |
 | --- | --- | --- |
 | `diving` | 潜水，平时状态 | 只有命中「必须回」的唤醒条件才进 active 并提交 |
-| `active` | 聊天中 / 跟随 | 回复成功后进入跟随；跟随里消息跳过 `chance`，安静 `follow.merge_quiet_seconds` 后合并提交（受 `follow.*` 限流与时长约束）；`follow.enable: false` 时不自动接话 |
+| `active` | 聊天中 / 跟随 | 回复成功后进入跟随；跟随里消息跳过 `chance`，安静 `follow.merge_quiet_seconds` 后合并提交（受 `follow.*` 限流、回复冷却与时长约束）；`follow.enable: false` 时不自动接话 |
 | `retreating` | 退场中（可选，默认不开） | 说一句退场话后回 diving |
 
 ### 5.2 转移表
@@ -135,7 +135,7 @@ class SessionBuffer:
 | diving | 命中 addressed（@ / 昵称 / 私聊） | active | 立即可提交（受限流） |
 | diving | 命中关键词 / 引用 / 提问 / 戳 | active | 同上（按权重排队） |
 | diving | 未命中，摇中 `chance` 且过冷却 | active | 提交一窗 |
-| active | 进入跟随（回复完成）后又有未读消息 | active | 安静 `follow.merge_quiet_seconds` 后合并提交一窗（受 `follow.min_interval_seconds` / 每分/每时上限约束） |
+| active | 进入跟随（回复完成）后又有未读消息 | active | 安静 `follow.merge_quiet_seconds` 后合并提交一窗（受 `follow.min_interval_seconds` / `follow.reply_cooldown_seconds` / 每分/每时上限约束） |
 | active | 活跃超过 `active_max_minutes`(随机 15~30) | retreating / diving | 可选取场话，否则直接回 diving |
 | active | 冷场 `idle_minutes`(6) | active | 默认**不**试探（配置可开：25% 概率试探一句） |
 | 任意 | 被 @ / 被叫名字 | active | 重置活跃计时 |
@@ -242,6 +242,7 @@ follow:                     # 跟随：被叫之后的一段时间 消息跳过�
   enable: true
   duration_minutes: 10      # 每次提交后重新计时
   merge_quiet_seconds: 10   # 合并窗口：安静这么久才合并提交（连发并成一窗）
+  reply_cooldown_seconds: 60  # 跟随中两次回复之间的冷却（忙碌群里防半分钟接一次话）
   min_interval_seconds: 3
   max_submit_per_minute: 2
   max_submit_per_hour: 30

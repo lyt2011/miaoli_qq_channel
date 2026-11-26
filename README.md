@@ -172,6 +172,7 @@ follow:                 # 跟随：被叫之后，该会话消息跳过随机策
   enable: true          # 跟随开关；关掉后只有被叫或随机概率才开窗
   duration_minutes: 10  # 一次跟随最长持续（分钟），每次提交后重新计时
   merge_quiet_seconds: 10.0  # 合并窗口：消息要安静这么久才把这一串合并提交（连发不再各开一窗）
+  reply_cooldown_seconds: 60.0  # 跟随中每两次回复之间的冷却（秒）；忙碌群里防半分钟接一次话 0 表示不冷却
   min_interval_seconds: 3.0  # 跟随中两次提交的最小间隔（秒）
   max_submit_per_minute: 2   # 跟随中每分钟最多提交几次
   max_submit_per_hour: 30    # 跟随中每小时最多提交几次
