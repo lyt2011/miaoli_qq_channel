@@ -25,7 +25,6 @@ import poke_ops.models.plugin_config	as config_mod
 
 def test_config_defaults():
 	config = config_mod.PluginConfig()
-	assert config.enable is False
 	assert config.interval_minutes == 10
 
 

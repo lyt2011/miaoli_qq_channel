@@ -18,7 +18,7 @@ help_doc:
 
 | 键 | 说明 |
 | --- | --- |
-| `enable` | 关闭时 `on_load` 直接返回，**工具与节点都不注册** |
+| `enable` | 关闭时 `onload` 直接返回，**工具与节点都不注册** |
 | `database.path` | sqlite 数据库路径；启用时必填 |
 | `help_doc.path` | 表情包扩展帮助文档路径，支持 `$workspace` 占位符（加载时替换成插件目录）；启用时必填 |
 | `help_doc.encoding` | 读 `help_doc.path` 用的编码 |
@@ -34,7 +34,7 @@ help_doc:
 
 提示词落在 `data/meme_helper.md`，由 `inject_doc` 在每次注入时读取（不做缓存）。放在文件里而不是常量里，是为了改提示词不用动代码。
 
-`inject_memes` 依赖 `human_injector` 子插件（`metadata.toml` 里声明 `[[dependences]]`，加载顺序由 Loader 的拓扑排序保证）；清单是同名覆盖的，不会一轮叠一条；每个会话各有一份，互不串味。
+`inject_memes` 依赖 `human_injector` 子插件（`manifest.toml` 里声明 `[dependence] mpm`，加载顺序由 Loader 的拓扑排序保证）；清单是同名覆盖的，不会一轮叠一条；每个会话各有一份，互不串味。
 
 ## 为什么需要它
 

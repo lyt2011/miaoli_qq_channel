@@ -16,7 +16,7 @@ account:
   admin_nickname: "主人"
 ```
 
-四项全必填，缺一个父插件 `on_load` 就抛 `ValidationError`。
+四项全必填，缺一个父插件 `onload` 就抛 `ValidationError`。
 
 ## 账号为什么归通道
 
@@ -33,11 +33,11 @@ from miaoli_qq_channel.consts	import PLUGIN_CONFIG as CHANNEL_CONFIG
 PLUGIN_CONFIG	= CHANNEL_CONFIG
 ```
 
-反过来（父插件在顶层 import 子插件）会炸：子插件是按包名注册进 `sys.modules` 的，宿主导入通道模块时子插件还没就位，`on_load` 都到不了就 `ModuleNotFoundError`。
+反过来（父插件在顶层 import 子插件）会炸：子插件是按包名注册进 `sys.modules` 的，宿主导入通道模块时子插件还没就位，`onload` 都到不了就 `ModuleNotFoundError`。
 
 ## 数据流
 
-`on_load` 只做一件事：
+`onload` 只做一件事：
 
 ```python
 registry = get_handler_registry()

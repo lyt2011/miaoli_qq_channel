@@ -2,7 +2,7 @@ from ncatbot.event.qq	import MessageEvent
 
 from miaoli_bot.api			import store_recall
 from miaoli_bot.consts		import GROUP_PREFIX, PRIVATE_PREFIX
-from miaoli_bot.protocols	import BaseChannelMessage, Content
+from miaoli_channel		import BaseChannelMessage, Content
 
 from ...consts	import PLUGIN_CONFIG
 from ..buffers	import MessageEntry

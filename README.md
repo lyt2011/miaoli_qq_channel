@@ -4,10 +4,10 @@
 
 把 QQ 事件缓冲成**消息通道**，供 [`miaoli_bot`](https://github.com/lyt2011/miaoli_bot) 读取。
 
-- **版本**：0.16.0
+- **版本**：0.16.6
 - **入口**：`main.py`（插件类 `MiaoLiQQChannel`）
 - **运行载体**：Ncatbot 插件系统（NapCat / OneBot 11）
-- **依赖**：`miaoli_bot >= 0.59.0`（`meme_ops` 依赖其 `human_injector` 子插件 —— 主包 0.59.0 起注入表按会话分层，`inject_human` 需要传 `thread_id`，0.58.x 上跑会 `TypeError`；`BaseChannel.platforms` 与 `reply(platform, thread_id, content)` 是 0.44.0 才有的，`to_text()` 在 0.44.0 已被删除）；必需依赖 `markdown` 与 `beautifulsoup4`（`reply` 剥 markdown 用）；可选依赖 `httpx`（只有开了 `voice.enable` 才需要）
+- **依赖**：`miaoli_bot >= 0.60.0`（0.60.0 起通道协议拆到独立包 `miaoli-channel`，本插件直接 `from miaoli_channel import BaseChannel, BaseChannelMessage, Content`；`meme_ops` 依赖主包的 `human_injector` 子插件 —— 主包 0.59.0 起注入表按会话分层，`inject_human` 需要传 `thread_id`，0.58.x 上跑会 `TypeError`；`BaseChannel.platforms` 与 `reply(platform, thread_id, content)` 是 0.44.0 才有的，`to_text()` 在 0.44.0 已被删除）；必需依赖 `markdown` 与 `beautifulsoup4`（`reply` 剥 markdown 用）；可选依赖 `httpx`（只有开了 `voice.enable` 才需要）
 
 ## 定位
 
@@ -343,20 +343,22 @@ await easier_send("group", 977469324, [{"type": "text", "data": {"text": "在的
 |---|---|
 | `account_injector` | 读通道的 `account` 段，把管理员 / 机器人的 QQ 号与昵称拼成 `prompts` 的 `account-info` 段 |
 | `meme_ops` | 表情包素材库：归档 / 发送 / 按 hash 删除（sqlite）。0.7.0 从 `miaoli_bot/plugins/` 迁入 —— 它发送时依赖 `easier_send`，本来就是 QQ 专属；0.11.0 起可用表情清单写进 `human_injector` 的注入表（依赖该子插件；0.12.0 起按当前会话的 `thread_id` 分层写入），`meme-helper` 帮助文档仍走 `prompts` |
-| `persona_ops` | 按场景给模型一条**可选的**拟人表达提示：默认只开「被逗」和「自嘲」两类信号（正经 / 亲近两类也能配，但实测要么冗余要么把人设推偏），再过冷却与概率（默认 0.6），每轮最多一条、上一轮自动撤销；只管 QQ，提示写成「如果气氛合适，可以…」的建议而不是命令。依赖 `human_injector` 的按会话注入表。`enable` 默认 `false`，配置见 `plugins/persona_ops/config.example.yaml` |
-| `poke_ops` | 隔一阵给模型一条**可选的**戳一戳提示：同一会话按 `interval_minutes`（默认 10 分钟）限流，提示写进 `human_injector` 的按会话注入表、回合结束就撤掉，戳不戳由模型自己决定（动作走 `qq_platform_tools` 的 `send_poke`）。`enable` 默认 `false`，配置见 `plugins/poke_ops/config.example.yaml` |
+| `persona_ops` | 按场景给模型一条**可选的**拟人表达提示：默认只开「被逗」和「自嘲」两类信号（正经 / 亲近两类也能配，但实测要么冗余要么把人设推偏），再过冷却与概率（默认 0.6），每轮最多一条、上一轮自动撤销；只管 QQ，提示写成「如果气氛合适，可以…」的建议而不是命令。依赖 `human_injector` 的按会话注入表。默认关闭（根配置 `enabled: false`），默认值见 `plugins/persona_ops/config.example.yaml` |
+| `poke_ops` | 隔一阵给模型一条**可选的**戳一戳提示：同一会话按 `interval_minutes`（默认 10 分钟）限流，提示写进 `human_injector` 的按会话注入表、回合结束就撤掉，戳不戳由模型自己决定（动作走 `qq_platform_tools` 的 `send_poke`）。默认关闭（根配置 `enabled: false`），默认值见 `plugins/poke_ops/config.example.yaml` |
 | `qq_platform_tools` | 发消息 / 收文件 / 查消息 / 撤回 / 戳一戳 / 语音转文字 |
 
-子插件由 `miaoli_bot` 的 `Loader` 加载 —— 本插件自己不带加载器。`config.yaml` 的 `sub_plugin.load_from` 需要同时包含两个目录：
+五个子插件 0.16.6 起都按主包 0.60.0 的新约定写：目录下 `manifest.toml`（`[metadata]` 的 `name` / `version` / `description`、`[dependence]` 的 `pip` / `mpm`、`[entry]` 的 `entry_cls` / `entry_module`），入口类继承 `miaoli_plugin.BasePlugin`，实现 `async onload()` / `async unload()`；配置读 `self.ctx.config`、开关读 `self.ctx.enabled`，不再读插件目录里的 `config.yaml`。上面各条的 `config.example.yaml` 只是默认值参考，实际值写在根配置的 `plugins[].config`。
+
+子插件由主包 `miaoli_bot` 的 `PluginLoader` 加载 —— 本插件自己不带加载器。0.60.0 起 `sub_plugin.load_from` 已删除，两个仓库的子插件统一列进根配置 `config.yaml` 的 `plugins:` 列表（每项 `enabled` / `path` / `config`），例如：
 
 ```yaml
-sub_plugin:
-  load_from:
-    - plugins/miaoli_bot/plugins
-    - plugins/miaoli_qq_channel/plugins
+plugins:
+  - enabled: true
+    path: plugins/miaoli_qq_channel/plugins/account_injector
+    config: {}
 ```
 
-相对路径按 ncatbot 进程的工作目录解析（systemd 里是 `WorkingDirectory=/root/Ncatbot_QQ`），所以不用硬编码绝对路径。
+`path` 相对 ncatbot 进程的工作目录解析（systemd 里是 `WorkingDirectory=/root/Ncatbot_QQ`），所以不用硬编码绝对路径。
 
 ## 共享容器键
 

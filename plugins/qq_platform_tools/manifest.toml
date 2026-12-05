@@ -1,0 +1,12 @@
+[metadata]
+name = "qq_platform_tools"
+version = "0.1.0"
+description = "QQ 平台工具"
+
+[dependence]
+pip = []
+mpm = []
+
+[entry]
+entry_cls = "QQPlatformTools"
+entry_module = "main"

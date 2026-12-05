@@ -1,0 +1,12 @@
+[metadata]
+name = "persona_ops"
+version = "0.1.0"
+description = "按场景给模型一条可选的拟人表达提示（概率 + 冷却，不强制）"
+
+[dependence]
+pip = []
+mpm = ["human_injector"]
+
+[entry]
+entry_cls = "PersonaOps"
+entry_module = "main"

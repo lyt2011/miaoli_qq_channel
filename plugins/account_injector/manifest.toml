@@ -1,0 +1,12 @@
+[metadata]
+name = "account_injector"
+version = "0.1.0"
+description = "提供账号注入"
+
+[dependence]
+pip = []
+mpm = []
+
+[entry]
+entry_cls = "AccountInjector"
+entry_module = "main"

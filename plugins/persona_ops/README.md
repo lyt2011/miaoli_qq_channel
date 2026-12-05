@@ -38,13 +38,13 @@ platform == "qq" → 文本长度 ≥ 2 → 匹配类别 → 冷却 → 概率 �
 cp plugins/persona_ops/config.example.yaml plugins/persona_ops/config.yaml
 ```
 
-`enable` 默认 `false` —— 不建 `config.yaml` 也安全，插件只登记配置、不挂节点。`kinds` 写错类别会直接报错，不会静默不生效。
+是否启用只看宿主的 `self.ctx.enabled`，本插件没有 `enable` 开关；不建 `config.yaml` 也安全（全走默认值）。`kinds` 写错类别会直接报错，不会静默不生效。
 
 ## 依赖与挂载
 
-- 依赖 `human_injector` 子插件（`metadata.toml` 里声明），注入走它的按会话注入表；本插件自己不动 `messages`。
+- 依赖 `human_injector` 子插件（`manifest.toml` 里声明），注入走它的按会话注入表；本插件自己不动 `messages`。
 - 节点挂 `ON_AGENT_START`（`NORMAL`，和 `meme_ops` 同档），`injections_reader` 在 `ON_BEFORE_REQUEST`（`MEDIUM`）把表渲染成 `<persona-hint>` 段追加到 `messages` 末尾。
-- 共享容器键：`miaoli_qq_channel/persona_ops.plugin_config` / `...state` / `...raw_config`。
+- 共享容器键：`miaoli_qq_channel/persona_ops.plugin_context` / `...state` / `...plugin_manifest`。
 
 ## 实测（codeseed deepseek-v4.1-flash，4 类全开）
 

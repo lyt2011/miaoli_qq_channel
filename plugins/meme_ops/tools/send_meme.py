@@ -9,7 +9,8 @@ from miaoli_qq_channel.consts	import PLUGIN_CONFIG as CHANNEL_PLUGIN_CONFIG
 from miaoli_bot.api				import get_ncatbot_api, get_thread_id, store_recall
 
 from ..core		import MemeSqlite
-from ..consts	import PLUGIN_CONFIG
+from ..consts	import PLUGIN_CONTEXT
+from ..models	import PluginConfig
 from ..utils	import normalize_meme_hash
 
 from typing	import Dict, Any, Literal
@@ -53,7 +54,7 @@ async def send_meme_to_qq(
 			if candidate and candidate not in candidates:
 				candidates.append(candidate)
 		
-		async with MemeSqlite(store_recall(PLUGIN_CONFIG).database.path) as meme_sqlite:
+		async with MemeSqlite(PluginConfig.model_validate(store_recall(PLUGIN_CONTEXT).config).database.path) as meme_sqlite:
 			
 			matched = ""
 			for candidate in candidates:

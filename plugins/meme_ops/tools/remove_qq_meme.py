@@ -5,7 +5,8 @@ from pydantic	import BaseModel, Field
 from miaoli_bot.api	import store_recall
 
 from ..core		import MemeSqlite
-from ..consts	import PLUGIN_CONFIG
+from ..consts	import PLUGIN_CONTEXT
+from ..models	import PluginConfig
 
 from typing	import Dict, Any
 
@@ -26,7 +27,7 @@ async def remove_qq_meme_by_hash(hash: str) -> Dict[str, Any]:
 	
 	try:
 		
-		async with MemeSqlite(store_recall(PLUGIN_CONFIG).database.path) as meme_sqlite:
+		async with MemeSqlite(PluginConfig.model_validate(store_recall(PLUGIN_CONTEXT).config).database.path) as meme_sqlite:
 			
 			meme_info	= await meme_sqlite.fetch_meme_by_hash(hash)
 			meme_id		= await meme_sqlite.remove_meme(hash)

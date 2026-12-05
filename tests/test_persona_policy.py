@@ -75,9 +75,8 @@ def test_hint_texts_stay_optional():
 		assert "必须" not in hint and "一定要" not in hint, kind
 
 
-def test_config_defaults_to_disabled():
+def test_config_defaults():
 	config = config_mod.PluginConfig()
-	assert config.enable is False
 	assert config.cooldown_turns == 3
 	assert config.kinds == ["tease", "self_deprecate"]
 	assert config_mod.PluginConfig.model_validate({"kinds": ["tease"]}).kinds == ["tease"]
@@ -87,4 +86,3 @@ def test_config_defaults_to_disabled():
 		pass
 	else:
 		raise AssertionError("未知类别应当报错")
-	assert config_mod.PluginConfig.model_validate({}).enable is False

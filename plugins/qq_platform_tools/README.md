@@ -13,8 +13,8 @@ QQ 平台工具 —— 把消息 / 文件发回 QQ，以及查询、撤回。
 ```
 qq_platform_tools/
 ├── __init__.py
-├── metadata.toml
-├── main.py         # 入口类 QQPlatformTools，on_load 逐个 register_tool
+├── manifest.toml
+├── main.py         # 入口类 QQPlatformTools，onload 逐个 register_tool
 ├── README.md
 ├── models/         # 消息段模型（只给 send_message_to_qq 的 messages 用）
 │   ├── __init__.py
@@ -65,7 +65,7 @@ qq_platform_tools/
 | 失败 | `"[发送失败: <异常类名>: <异常信息>]"` 这类方括号文本（`send_poke` 是 `"[戳 {user_id} 失败: ...]"`） |
 
 工具文件经 `miaoli_bot.api` 取 `register_tool` / `get_ncatbot_api`，发送封装 `easier_send` 从
-`miaoli_bot.utils` 取，插件基类 `PluginProtocol` 从 `miaoli_bot.core` 取。平台 API 一律由
+`miaoli_bot.utils` 取，插件基类 `BasePlugin` 从 `miaoli_plugin` 取。平台 API 一律由
 `get_ncatbot_api()` 取得，不直接碰 `SHARE_STORE`。
 
 本插件**不读任何配置**，因此没有 `config.yaml`。

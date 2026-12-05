@@ -1,5 +1,5 @@
 from miaoli_bot.api		import register_tool
-from miaoli_bot.core	import PluginProtocol
+from miaoli_plugin		import BasePlugin
 
 from .tools	import (
 	download_qq_file,
@@ -11,7 +11,7 @@ from .tools	import (
 )
 
 
-class QQPlatformTools(PluginProtocol):
+class QQPlatformTools(BasePlugin):
 	
 	"""QQ 平台工具"""
 	
@@ -20,7 +20,11 @@ class QQPlatformTools(PluginProtocol):
 		
 		self.undo_list = []
 	
-	async def on_load(self) -> None:
+	async def onload(self) -> None:
+		
+		# 宿主没启用 什么都不做
+		if not self.ctx.enabled:
+			return None
 		
 		self.undo_list.append(register_tool(download_qq_file))
 		self.undo_list.append(register_tool(send_message_to_qq))
@@ -29,7 +33,7 @@ class QQPlatformTools(PluginProtocol):
 		self.undo_list.append(register_tool(send_poke))
 		self.undo_list.append(register_tool(transcribe_qq_voice))
 	
-	async def on_close(self) -> None:
+	async def unload(self) -> None:
 		
 		for undo in self.undo_list:
 			undo()

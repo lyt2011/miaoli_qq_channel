@@ -1,5 +1,5 @@
 from miaoli_bot.api			import store_recall
-from miaoli_bot.protocols	import BaseChannel, Content
+from miaoli_channel		import BaseChannel, Content
 
 from ...consts				import MESSAGE_BUFFER, PLUGIN_CONFIG, READY_BUFFER, SOCIAL_STORE
 from ...models				import PluginConfig

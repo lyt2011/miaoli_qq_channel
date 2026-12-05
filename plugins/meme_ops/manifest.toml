@@ -1,0 +1,12 @@
+[metadata]
+name = "meme_ops"
+version = "0.1.0"
+description = "meme 素材库工具：归档 / 发送 / 按 hash 删除，并向注入表写入可用表情清单（由 human_injector 渲染）"
+
+[dependence]
+pip = []
+mpm = ["human_injector"]
+
+[entry]
+entry_cls = "MemeOps"
+entry_module = "main"
