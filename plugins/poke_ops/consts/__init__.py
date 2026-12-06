@@ -1,5 +1,5 @@
 from .hints			import HINTS, HINT_NAME
-from .store_keys	import PLUGIN_CONTEXT, PLUGIN_MANIFEST, STATE
+from .store_keys	import PLUGIN_SPEC, PLUGIN_MANIFEST, STATE
 
 
 __all__ = [
@@ -9,7 +9,7 @@ __all__ = [
 	"HINT_NAME",
 
 	# store_keys
-	"PLUGIN_CONTEXT",
+	"PLUGIN_SPEC",
 	"PLUGIN_MANIFEST",
 	"STATE",
 

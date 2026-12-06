@@ -5,7 +5,7 @@ from langgraph.runtime	import Runtime
 from miaoli_bot.api		import get_thread_id, store_recall
 from miaoli_bot.models	import GraphRuntimeContext, GraphState
 
-from ..consts	import HINTS, HINT_NAME, PLUGIN_CONTEXT, STATE
+from ..consts	import HINTS, HINT_NAME, PLUGIN_SPEC, STATE
 from ..models	import PluginConfig
 from ..utils	import input_text, is_qq, match_kind, should_emit
 
@@ -18,7 +18,7 @@ async def inject_persona(state: GraphState, runtime: Runtime[GraphRuntimeContext
 	
 	"""按当前这轮的消息场景 给模型一条可选的拟人表达提示 每轮最多一条"""
 	
-	config = PluginConfig.model_validate(store_recall(PLUGIN_CONTEXT).config)
+	config = PluginConfig.model_validate(store_recall(PLUGIN_SPEC).config)
 	
 	# 只管 QQ 平台
 	if not is_qq(state.get("platform")):

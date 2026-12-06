@@ -6,7 +6,7 @@ from miaoli_bot.api		import get_thread_id, store_recall
 from miaoli_bot.models	import GraphRuntimeContext, GraphState
 
 from ..models	import PluginConfig
-from ..consts	import HINT_NAME, HINTS, PLUGIN_CONTEXT, STATE
+from ..consts	import HINT_NAME, HINTS, PLUGIN_SPEC, STATE
 from ..utils	import input_text, is_due, is_qq
 
 from typing	import Any, Dict, Optional
@@ -19,7 +19,7 @@ async def inject_poke(state: GraphState, runtime: Runtime[GraphRuntimeContext]) 
 	
 	"""隔一阵给模型一条「可以戳一戳对方」的可选提示 同一会话有最短间隔"""
 	
-	config = PluginConfig.model_validate(store_recall(PLUGIN_CONTEXT).config)
+	config = PluginConfig.model_validate(store_recall(PLUGIN_SPEC).config)
 	
 	# 只管 QQ 平台
 	if not is_qq(state.get("platform")):

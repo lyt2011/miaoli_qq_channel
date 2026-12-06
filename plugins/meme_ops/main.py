@@ -3,7 +3,7 @@ from miaoli_bot.consts	import NORMAL, ON_AGENT_START
 from miaoli_bot.api		import store_set, register_tool, get_handler_registry
 
 from .nodes		import inject_doc, inject_memes
-from .consts	import PLUGIN_CONTEXT, PLUGIN_MANIFEST
+from .consts	import PLUGIN_SPEC, PLUGIN_MANIFEST
 from .tools		import (
 	archive_qq_meme,
 	send_meme_to_qq,
@@ -21,10 +21,10 @@ class MemeOps(BasePlugin):
 	async def onload(self) -> None:
 		
 		# 宿主没启用 什么都不做
-		if not self.ctx.enabled:
+		if not self.spec.enabled:
 			return None
 		
-		self.undo_list.append(store_set(PLUGIN_CONTEXT, self.ctx))
+		self.undo_list.append(store_set(PLUGIN_SPEC, self.spec))
 		self.undo_list.append(store_set(PLUGIN_MANIFEST, self.manifest))
 	
 		handler_registry	= get_handler_registry()

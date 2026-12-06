@@ -24,7 +24,7 @@ class QQPlatformTools(BasePlugin):
 	async def onload(self) -> None:
 		
 		# 宿主没启用 什么都不做
-		if not self.ctx.enabled:
+		if not self.spec.enabled:
 			return None
 		
 		self.undo_list.append(register_tool(download_qq_file))

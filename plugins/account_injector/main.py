@@ -17,7 +17,7 @@ class AccountInjector(BasePlugin):
 	async def onload(self) -> None:
 		
 		# 宿主没启用 什么都不做
-		if not self.ctx.enabled:
+		if not self.spec.enabled:
 			return None
 		
 		# 账号配置由 miaoli_qq_channel 校验并写进共享容器 本插件只挂节点

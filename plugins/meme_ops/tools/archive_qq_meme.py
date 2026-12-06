@@ -5,7 +5,7 @@ from pydantic	import BaseModel, Field
 from miaoli_bot.api	import store_recall
 
 from ..core		import MemeSqlite
-from ..consts	import PLUGIN_CONTEXT
+from ..consts	import PLUGIN_SPEC
 from ..models	import PluginConfig
 
 from hashlib	import md5
@@ -31,7 +31,7 @@ async def archive_qq_meme(meme_path: str, description: str, tags: List[str]) -> 
 		meme_base64	= b64encode(meme_bytes)
 		meme_hash	= md5(meme_base64).hexdigest()
 		
-		async with MemeSqlite(PluginConfig.model_validate(store_recall(PLUGIN_CONTEXT).config).database.path) as meme_sqlite:
+		async with MemeSqlite(PluginConfig.model_validate(store_recall(PLUGIN_SPEC).config).database.path) as meme_sqlite:
 			
 			if await meme_sqlite.has_hash(meme_hash):
 				meme_info = await meme_sqlite.fetch_meme_by_hash(meme_hash)
