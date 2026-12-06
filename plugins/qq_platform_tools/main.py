@@ -8,6 +8,7 @@ from .tools	import (
 	query_qq_message,
 	send_poke,
 	transcribe_qq_voice,
+	qq_channel_listen,
 )
 
 
@@ -32,6 +33,7 @@ class QQPlatformTools(BasePlugin):
 		self.undo_list.append(register_tool(query_qq_message))
 		self.undo_list.append(register_tool(send_poke))
 		self.undo_list.append(register_tool(transcribe_qq_voice))
+		self.undo_list.append(register_tool(qq_channel_listen))
 	
 	async def unload(self) -> None:
 		

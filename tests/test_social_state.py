@@ -75,15 +75,100 @@ def test_active_session_does_not_follow_up_by_default(monkeypatch):
 
 def test_following_session_submits_without_quiet(monkeypatch):
 	store = quiet_store(monkeypatch)
+	monkeypatch.setattr(state, "roll_chance", lambda chance: True)
 	config = make_config(enable_follow=True)
-	session = store.session("group-1")
-	session.state = ChatState.ACTIVE
-	session.follow_until = 200.0
-	session.last_message_at = 100.0
-	session.last_reply_at = 100.0
+	store.set_follow("group-1", 10, 1.0, 100.0, config)
+	store.session("group-1").last_message_at = 100.0
+	store.session("group-1").last_reply_at = 100.0
 	
 	# 跟随不吃 quiet 和发言冷却：下个 tick 就判定为 FOLLOW
 	assert store.decide("group-1", 100.5, config).reason is WakeReason.FOLLOW
+
+
+def test_follow_probability_rolls_once_per_message_batch(monkeypatch):
+	store = quiet_store(monkeypatch)
+	config = make_config(enable_follow=True)
+	store.set_follow("group-1", 10, 0.75, 100.0, config)
+	session = store.session("group-1")
+	
+	# 摇不中：这一批消息只记录 不开窗 反复 tick 也不会重新摇
+	monkeypatch.setattr(state, "roll_chance", lambda chance: False)
+	for now in (101.0, 105.0, 120.0):
+		assert store.decide("group-1", now, config) is None
+	
+	# 下一条消息换了批次 再摇一次 这次摇中
+	session.last_message_at = 130.0
+	monkeypatch.setattr(state, "roll_chance", lambda chance: True)
+	assert store.decide("group-1", 131.0, config).reason is WakeReason.FOLLOW
+
+
+def test_listen_command_opens_queries_and_closes(monkeypatch):
+	store = quiet_store(monkeypatch)
+	config = make_config(enable_follow=True)
+	
+	# 没在跟随时查询
+	assert store.listen_command("group-1", None, None, False, 100.0, config) == {"ok": True, "listening": None}
+	
+	# 开窗：默认概率来自配置 时长换算成分钟
+	opened = store.listen_command("group-1", 15, None, False, 100.0, config)
+	assert opened["ok"] is True
+	assert opened["listening"] == {"remaining_minutes": 15.0, "probability": 0.75}
+	assert store.is_following("group-1", config, 100.0)
+	
+	# 再查询拿到当前状态
+	status = store.listen_command("group-1", None, None, False, 700.0, config)
+	assert status["listening"] == {"remaining_minutes": 5.0, "probability": 0.75}
+	
+	# 关窗
+	assert store.listen_command("group-1", None, None, True, 800.0, config) == {"ok": True, "listening": None}
+	assert not store.is_following("group-1", config, 800.0)
+
+
+def test_listen_command_rejects_bad_arguments(monkeypatch):
+	store = quiet_store(monkeypatch)
+	disabled = make_config()
+	
+	# 跟随没启用时工具直接不可用
+	assert store.listen_command("group-1", 15, None, False, 100.0, disabled) == {"ok": False, "reason": "follow-disabled"}
+	
+	config = make_config(enable_follow=True)
+	assert store.listen_command("group-1", 0, None, False, 100.0, config) == {"ok": False, "reason": "invalid-minutes"}
+	assert store.listen_command("group-1", 241, None, False, 100.0, config) == {"ok": False, "reason": "invalid-minutes"}
+	assert store.listen_command("group-1", 15, 1.5, False, 100.0, config) == {"ok": False, "reason": "invalid-probability"}
+
+
+def test_follow_window_survives_shorter_active_config(monkeypatch):
+	store = quiet_store(monkeypatch)
+	config = make_config(enable_follow=True)
+	store.set_follow("group-1", 60, 1.0, 100.0, config)
+	
+	# 窗口 60 分钟 但配置里 duration_minutes 只有 10 分钟：提交一次不能把窗口掐成 10 分钟
+	store.on_submit("group-1", 1100.0, state.WakeDecision(WakeReason.FOLLOW, 0, 1100.0), config)
+	session = store.session("group-1")
+	session.in_flight = False
+	session.last_message_at = 1720.0
+	
+	store.expire("group-1", 1760.0, config)
+	assert store.session("group-1").state is ChatState.ACTIVE
+	assert store.is_following("group-1", config, 1760.0)
+	
+	# 窗口到期才回潜水
+	session.last_message_at = 4600.0
+	store.expire("group-1", 4640.0, config)
+	assert store.session("group-1").state is ChatState.DIVING
+
+
+def test_closing_follow_keeps_chat_state_until_expire(monkeypatch):
+	store = quiet_store(monkeypatch)
+	config = make_config(enable_follow=True)
+	store.set_follow("group-1", 10, 0.75, 100.0, config)
+	store.clear_follow("group-1")
+	
+	assert not store.is_following("group-1", config, 101.0)
+	assert store.session("group-1").state is ChatState.ACTIVE
+	
+	store.expire("group-1", 100.0 + 10 * 60 + 1, config)
+	assert store.session("group-1").state is ChatState.DIVING
 
 
 def test_follow_uses_its_own_rate_limits(monkeypatch):
@@ -104,6 +189,21 @@ def test_follow_uses_its_own_rate_limits(monkeypatch):
 	# 跟随最小间隔 5 秒
 	assert not store.can_submit("group-1", 103.0, config)
 	assert store.can_submit("group-1", 106.0, config)
+
+
+def test_private_message_always_wakes_even_inside_follow_window(monkeypatch):
+	store = quiet_store(monkeypatch)
+	config = make_config(enable_follow=True)
+	monkeypatch.setattr(state, "roll_chance", lambda chance: False)
+	
+	# 私聊被叫必然命中：哪怕窗口概率是 0 也不会被跟随概率吞掉
+	store.set_follow("private-1", 30, 0.0, 100.0, config)
+	reason = store.on_message("private-1", make_entry(FakeEvent(group=False, text="嗯"), addressed=True), config, now=101.0)
+	assert reason is WakeReason.AT
+	
+	decision = store.decide("private-1", 102.0, config)
+	assert decision is not None and decision.reason is WakeReason.AT
+	assert store.can_submit("private-1", 102.0, config)
 
 
 def test_submit_rate_limit_is_per_minute_and_private_is_exempt(monkeypatch):

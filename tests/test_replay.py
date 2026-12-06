@@ -27,9 +27,10 @@ class Replay:
 	
 	"""按秒回放一串带时间戳的事件 顺便替主包把就绪区取走、模拟回复完成"""
 	
-	def __init__(self, monkeypatch, **social_overrides) -> None:
+	def __init__(self, monkeypatch, follow_roll: bool = False, **social_overrides) -> None:
+		self.follow_roll = follow_roll
 		monkeypatch.setattr(modules["state"].random, "uniform", lambda low, high: low)
-		monkeypatch.setattr(modules["state"], "roll_chance", lambda chance: False)
+		monkeypatch.setattr(modules["state"], "roll_chance", lambda chance: self.follow_roll)
 		
 		self.config		= make_config(**social_overrides)
 		self.buffers	= MessageBufferStore(cap=30)
@@ -109,11 +110,14 @@ def test_addressed_wake_then_plain_chat_does_not_reopen(monkeypatch):
 
 
 def test_follow_replies_next_tick_but_rate_limited(monkeypatch):
-	replay = Replay(monkeypatch, enable_follow=True)
+	replay = Replay(monkeypatch, enable_follow=True, follow_roll=True)
 	
 	replay.say("喵璃在吗", addressed=True, at_me=True)
 	replay.run(10.0)
 	assert replay.submits == [8.0]
+	
+	# 回复完不再自动跟随 模型调开窗工具才进跟随
+	replay.social.set_follow("group-1", 10, 1.0, replay.clock, replay.config)
 	
 	# 跟随中：消息到了下个 tick 就交 但受 2/分 与最小间隔约束
 	for index in range(24):

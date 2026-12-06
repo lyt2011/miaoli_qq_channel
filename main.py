@@ -4,8 +4,8 @@ from ncatbot.plugin					import NcatBotPlugin
 from ncatbot.event.qq				import MessageEvent
 from ncatbot.types.common.segment	import Image
 
-from miaoli_bot.api		import get_handler_registry, get_thread_id, please_run_graph, register_channel, store_recall, store_set
-from miaoli_bot.consts	import NORMAL, ON_AGENT_END, ON_AGENT_START
+from miaoli_bot.api		import get_handler_registry, get_thread_id, please_run_graph, register_channel, store_contains, store_recall, store_set
+from miaoli_bot.consts	import NORMAL, ON_AGENT_END, ON_AGENT_START, ON_TURN_START
 
 
 from .models	import PluginConfig
@@ -17,6 +17,7 @@ from .consts	import (
 	SOCIAL_STORE,
 )
 from .core	import (
+	FOLLOW_SECTION,
 	MediaCache,
 	QQChannel,
 	QQChannelMessage,
@@ -28,13 +29,14 @@ from .core	import (
 	WakeReason,
 	is_addressed,
 	is_authorized,
+	render_follow_hint,
 	thread_id_of,
 )
 
 from .utils	import clear_send_budget, reset_send_budget
 
 from pathlib	import Path
-from typing		import Callable, List, Optional
+from typing		import Callable, Dict, List, Optional
 
 import asyncio
 import time
@@ -129,6 +131,12 @@ class MiaoLiQQChannel(NcatBotPlugin):
 				f"提交上限={config.social.max_submit_per_minute}/分 {config.social.max_submit_per_hour}/时"
 			)
 		
+		# 每轮注入开窗提示 有 human_injector 就走它的临时 HumanMessage 没有就退回系统提示词段
+		# 注入器是主包子插件 本插件加载时可能还没就绪 所以每轮现查不缓存
+		if config.follow.enable:
+			registry = get_handler_registry()
+			self.undo_list.append(registry.on(ON_TURN_START, self.on_turn_start_follow_hint, priority=NORMAL))
+		
 		# 一轮跑图开始重置发送预算 回合结束清掉 防止模型一直调发送工具刷屏
 		if config.send_budget.enable:
 			registry = get_handler_registry()
@@ -168,6 +176,48 @@ class MiaoLiQQChannel(NcatBotPlugin):
 			reset_send_budget(thread_id)
 		
 		return None
+	
+	async def on_turn_start_follow_hint(self, state, runtime) -> Optional[Dict[str, Dict[str, str]]]:
+		
+		"""一轮开始 把跟随窗口的提示与当前状态注入进去
+		
+		human_injector 可用时注入临时 HumanMessage（跟 qq_bridge_reply 一样 每轮重渲染、不落检查点）；
+		没有就退回系统提示词段 至少别丢提示
+		"""
+		
+		thread_id	= get_thread_id()
+		social		= store_recall(SOCIAL_STORE, default=None)
+		config		= store_recall(PLUGIN_CONFIG)
+		
+		if thread_id is None or social is None:
+			return None
+		
+		hint = render_follow_hint(social.follow_status(thread_id, time.monotonic(), config))
+		
+		if self.inject_human_hint(hint, thread_id):
+			return None
+		
+		return {"prompts": {FOLLOW_SECTION: hint}}
+	
+	def inject_human_hint(self, hint: str, thread_id: str) -> bool:
+		
+		"""走 human_injector 注入临时 HumanMessage（跟 qq_bridge_reply 一样）
+		
+		每轮现查注入器：主包子插件晚于本插件加载 加载期检查会误判成不可用
+		"""
+		
+		try:
+			from human_injector.api		import inject_human
+			from human_injector.consts	import INJECTIONS
+		except Exception:
+			return False
+		
+		if not store_contains(INJECTIONS):
+			return False
+		
+		inject_human(FOLLOW_SECTION, hint, thread_id)
+		
+		return True
 	
 	async def on_agent_end_budget(self, state, runtime) -> None:
 		

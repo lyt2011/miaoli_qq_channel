@@ -3,6 +3,8 @@ from .delivery		import SendGate, burst_gap
 from .media_cache	import MediaCache, cached_path, clear_registry, register
 from .social		import (
 	ChatState,
+	FOLLOW_SECTION,
+	FOLLOW_TOOL_HINT,
 	PRIORITY,
 	REASON_LABEL,
 	Scheduler,
@@ -11,6 +13,7 @@ from .social		import (
 	WakeDecision,
 	WakeReason,
 	is_private_thread,
+	render_follow_hint,
 )
 from .tts			import synthesize, strip_tail_symbols
 from .markdown		import strip_markdown
@@ -49,6 +52,8 @@ __all__ = [
 
 	# social
 	"ChatState",
+	"FOLLOW_SECTION",
+	"FOLLOW_TOOL_HINT",
 	"PRIORITY",
 	"REASON_LABEL",
 	"Scheduler",
@@ -57,6 +62,7 @@ __all__ = [
 	"WakeDecision",
 	"WakeReason",
 	"is_private_thread",
+	"render_follow_hint",
 
 	# tts
 	"synthesize",

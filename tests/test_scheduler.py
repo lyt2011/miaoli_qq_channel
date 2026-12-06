@@ -25,9 +25,10 @@ WakeReason			= modules["policy"].WakeReason
 
 class Harness:
 	
-	def __init__(self, monkeypatch, **social_overrides) -> None:
+	def __init__(self, monkeypatch, follow_roll: bool = False, **social_overrides) -> None:
+		self.follow_roll	= follow_roll
 		monkeypatch.setattr(modules["state"].random, "uniform", lambda low, high: low)
-		monkeypatch.setattr(modules["state"], "roll_chance", lambda chance: False)
+		monkeypatch.setattr(modules["state"], "roll_chance", lambda chance: self.follow_roll)
 		
 		self.config		= make_config(**social_overrides)
 		self.buffers	= MessageBufferStore(cap=30)
@@ -50,6 +51,13 @@ class Harness:
 			reason			= reason,
 			delivered_seq	= delivered,
 		)
+	
+	def open_follow(self, now: float, minutes: float = 10, probability: float = 1.0) -> None:
+		
+		"""模拟一轮在跟随工具里开完窗 然后这一轮回复结束"""
+		
+		self.social.set_follow("group-1", minutes, probability, now, self.config)
+		self.social.on_reply_finished("group-1", True, now, self.config)
 	
 	def feed(self, event, addressed: bool, now: float):
 		entry = self.buffers.record("group-1", event, addressed, now=now)
@@ -130,11 +138,11 @@ def test_active_state_does_not_follow_up_by_default(monkeypatch):
 
 
 def test_following_thread_waits_merge_quiet(monkeypatch):
-	harness = Harness(monkeypatch, enable_follow=True)
+	harness = Harness(monkeypatch, enable_follow=True, follow_roll=True)
 	harness.feed(FakeEvent(at_me=True), True, 100.0)
 	assert harness.scheduler.tick(now=109.0) == 1
 	harness.drain()
-	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	harness.open_follow(110.0)
 	
 	# 跟随中走合并窗口：连发要安静 10 秒才交，理由=跟随
 	harness.feed(FakeEvent(text="然后呢"), False, 111.0)
@@ -144,11 +152,11 @@ def test_following_thread_waits_merge_quiet(monkeypatch):
 
 
 def test_follow_interval_blocks_next_tick(monkeypatch):
-	harness = Harness(monkeypatch, enable_follow=True, follow_min_interval_seconds=10.0)
+	harness = Harness(monkeypatch, enable_follow=True, follow_roll=True, follow_min_interval_seconds=10.0)
 	harness.feed(FakeEvent(at_me=True), True, 100.0)
 	assert harness.scheduler.tick(now=109.0) == 1
 	harness.drain()
-	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	harness.open_follow(110.0)
 	
 	harness.feed(FakeEvent(text="然后呢"), False, 111.0)
 	# 合并窗口没到
@@ -158,11 +166,11 @@ def test_follow_interval_blocks_next_tick(monkeypatch):
 
 
 def test_follow_merges_burst_into_one_window(monkeypatch):
-	harness = Harness(monkeypatch, enable_follow=True)
+	harness = Harness(monkeypatch, enable_follow=True, follow_roll=True)
 	harness.feed(FakeEvent(at_me=True), True, 100.0)
 	assert harness.scheduler.tick(now=109.0) == 1
 	harness.drain()
-	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	harness.open_follow(110.0)
 	
 	# 跟随中连发三条：合并窗口从最后一条算起
 	for now in (111.0, 113.0, 115.0):
@@ -174,11 +182,11 @@ def test_follow_merges_burst_into_one_window(monkeypatch):
 
 
 def test_follow_expires_after_duration(monkeypatch):
-	harness = Harness(monkeypatch, enable_follow=True, follow_duration_minutes=1)
+	harness = Harness(monkeypatch, enable_follow=True, follow_roll=True, follow_duration_minutes=1)
 	harness.feed(FakeEvent(at_me=True), True, 100.0)
 	harness.scheduler.tick(now=109.0)
 	harness.drain()
-	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	harness.open_follow(110.0, minutes=1)
 	
 	# 110 + 60 秒后跟随到期 回潜水，普通消息重新走 quiet/chance
 	harness.feed(FakeEvent(text="还在吗"), False, 200.0)
@@ -207,11 +215,12 @@ def test_full_ready_buffer_blocks_submit(monkeypatch):
 
 
 def test_follow_reply_cooldown_blocks_next_window(monkeypatch):
-	harness = Harness(monkeypatch, enable_follow=True, follow_reply_cooldown_seconds=60.0)
+	harness = Harness(monkeypatch, enable_follow=True, follow_roll=True, follow_reply_cooldown_seconds=60.0)
 	harness.feed(FakeEvent(at_me=True), True, 100.0)
 	assert harness.scheduler.tick(now=109.0) == 1
 	harness.drain()
 	harness.social.on_reply_finished("group-1", True, 110.0, harness.config)
+	harness.open_follow(110.0)
 	
 	# 冷却期内的跟随消息不提交
 	harness.feed(FakeEvent(text="接着说"), False, 120.0)

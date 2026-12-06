@@ -7,6 +7,7 @@ QQ 平台工具 —— 把消息 / 文件发回 QQ，以及查询、撤回。
 | `query_qq_message` | 按消息 ID 查询消息详情 |
 | `delete_qq_message` | 撤回指定消息 |
 | `send_poke` | 戳一戳指定用户（`group_id` 有值为群内戳、无值为私聊戳） |
+| `qq_channel_listen` | 开 / 关 / 查当前会话的跟随窗口（`minutes`、`probability`、`off`），跟着 `qq_bridge_listen` 的路子 |
 
 ## 目录结构
 
@@ -39,7 +40,8 @@ qq_platform_tools/
     ├── download_file.py
     ├── query_message.py
     ├── send_message.py
-    └── send_poke.py
+    ├── send_poke.py
+    └── listen.py
 ```
 
 ## 消息段模型
@@ -56,7 +58,7 @@ qq_platform_tools/
 
 ## 返回值
 
-五个工具都返回 `str`，退出只有三种形态：
+除 `qq_channel_listen` 返回 `dict` 外，其余工具都返回 `str`，退出只有三种形态：
 
 | 情形 | 返回 |
 | --- | --- |
@@ -68,7 +70,8 @@ qq_platform_tools/
 `miaoli_bot.utils` 取，插件基类 `BasePlugin` 从 `miaoli_plugin` 取。平台 API 一律由
 `get_ncatbot_api()` 取得，不直接碰 `SHARE_STORE`。
 
-本插件**不读任何配置**，因此没有 `config.yaml`。
+本插件**没有自己的 `config.yaml`**：`qq_channel_listen` 需要时从共享容器取父包校验过的
+`PLUGIN_CONFIG` 与 `SOCIAL_STORE`（只读），其它工具不碰配置。
 
 ## 与父包 `miaoli_qq_channel` 的分工
 

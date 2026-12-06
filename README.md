@@ -30,7 +30,7 @@ MessageBufferStore（每会话一条未读队列，入区时顺手打好「是�
 SocialStore（每会话一个状态机：diving 潜水 / active 聊天中）
   ├─ 潜水：命中唤醒条件（@ / 昵称 / 关键词 / 提问 / 引用）→ 记成 pending
   │        没命中就按 social.chance 摇随机（chance_cooldown_seconds 内不重复摇）
-  └─ 聊天中：默认只入队；follow.enable 打开后进入「跟随」——该会话的消息不再走随机策略，安静 `follow.merge_quiet_seconds` 秒后把这串消息合并成一窗提交（受跟随自己的限流与时长约束）
+  └─ 聊天中：默认只入队；模型调 `qq_channel_listen` 开窗后进入「跟随」——该会话的消息不再走随机策略，安静 `follow.merge_quiet_seconds` 秒后把这串消息合并成一窗、按窗口概率决定接不接（受跟随自己的限流与时长约束）
   ↓  Scheduler（单 asyncio 任务，每秒 tick）
   每个 tick：状态超时检查 → 静默检查（跟随用 follow.merge_quiet_seconds 合并窗口）→ 频率上限（跟随用 follow.*）→ decide → 提交
   ↓  提交成功：整段未读取走、包成一条 QQChannelMessage、记在途
@@ -55,7 +55,7 @@ QQChannel.reply(platform, thread_id, content)      剥 markdown → 按空行切
 
 **为什么一轮跑图会发好几条**：主包的 agent 是一轮多步的工具循环，模型可以在一轮里先后调用 `send_message_to_qq` / `send_meme_to_qq` / `send_poke` 编排气泡，最后返回最终回复。`send_budget` 给一轮里的文字 / 表情包 / 戳一戳各设了一个上限，超了就返回「本轮次数已用完，把剩下的话放进最终回复」，避免模型被主包的「注入新 HumanMessage」触发得一直发。
 
-**为什么不再「一条消息一次跑图」**：普通消息只进队列与状态判定，绝不直接提交；提交必须同时满足「静默 `quiet`」「不在途」「过每分钟/每小时上限」。只有**被叫之后进入跟随**的会话，才会改用 `follow.*` 自己的合并窗口与限流：安静 `follow.merge_quiet_seconds`（默认 10 秒）后把这段时间的消息合并成一窗提交，连发的一串消息只跑一次图（默认限流 2/分、30/时，时长 10 分钟，每次提交后重新计时）。
+**为什么不再「一条消息一次跑图」**：普通消息只进队列与状态判定，绝不直接提交；提交必须同时满足「静默 `quiet`」「不在途」「过每分钟/每小时上限」。只有**模型自己开了跟随窗口**的会话（调 `qq_channel_listen`），才会改用 `follow.*` 自己的合并窗口与限流：安静 `follow.merge_quiet_seconds`（默认 10 秒）后把这段时间的消息合并成一窗，再按窗口的 `probability` 决定这一批接不接话（没接的记录下次一并看到），连发的一串消息只跑一次图（默认限流 2/分、30/时，窗口时长由工具调用指定、最长 `duration_minutes` 上限）。回复完不会自动续窗。
 
 ## 目录结构
 
@@ -168,9 +168,10 @@ social:                 # 会话状态机（普通消息默认策略）
     question: false
     quote: false
 
-follow:                 # 跟随：被叫之后，该会话消息跳过随机策略，安静合并后再提交
-  enable: true          # 跟随开关；关掉后只有被叫或随机概率才开窗
-  duration_minutes: 10  # 一次跟随最长持续（分钟），每次提交后重新计时
+follow:                 # 跟随：模型调 qq_channel_listen 开窗后，该会话消息跳过随机策略，安静合并、按概率接话
+  enable: true          # 跟随开关；关掉后模型没有开窗工具，只有被叫或随机概率才开窗
+  duration_minutes: 10  # 一次跟随窗口的时长上限（分钟）；实际时长由工具调用指定
+  default_probability: 0.75  # 工具没给 probability 时用的接话概率
   merge_quiet_seconds: 10.0  # 合并窗口：消息要安静这么久才把这一串合并提交（连发不再各开一窗）
   reply_cooldown_seconds: 60.0  # 跟随中每两次回复之间的冷却（秒）；忙碌群里防半分钟接一次话 0 表示不冷却
   min_interval_seconds: 3.0  # 跟随中两次提交的最小间隔（秒）
@@ -225,7 +226,7 @@ corpus:                 # 可选 语料录制 默认关
 命中任何一条只是**记成 pending**，不会立刻跑图：还要等 `social.quiet` 秒静默、不在途、过发言冷却、并且通过每分钟/每小时提交上限。
 
 - **潜水（diving）**：没命中唤醒条件时按 `social.chance` 摇随机；`chance_cooldown_seconds` 内不重复摇。私聊不摇，永远按被叫处理。
-- **聊天中 / 跟随（active）**：被叫唤醒进入，回复完成后 `follow.duration_minutes` 内该会话处于跟随：消息只入队，不走 `chance` 随机；静默改用 `follow.merge_quiet_seconds`（默认 10 秒）——**连发的一串消息合并成一窗**，安静满这个时间才提交，理由记作「跟随中接话」。跟随有自己的限流（`min_interval_seconds` / `max_submit_per_minute` / `max_submit_per_hour`），每次成功提交重新计时；冷场 `idle_minutes` 或时长到期后回潜水。`follow.enable: false` 时聊天中不自动接话。
+- **聊天中 / 跟随（active）**：被叫唤醒后只是进入聊天中，**不会自动跟随**；模型在一轮里调 `qq_channel_listen(minutes, probability)` 才开窗（`off: true` 关窗，不填参数只查当前窗口）。开窗后该会话消息只入队，不走 `chance` 随机；静默改用 `follow.merge_quiet_seconds`（默认 10 秒）——**连发的一串消息合并成一窗**，安静满这个时间后按窗口的 `probability` 摇一次：摇中就提交（理由记作「跟随中接话」），摇不中只是记录、下次一并看到。跟随有自己的限流（`min_interval_seconds` / `max_submit_per_minute` / `max_submit_per_hour`）；冷场 `idle_minutes` 或窗口到期后回潜水。`follow.enable: false` 时工具不可用、聊天中不接话。每轮通过 `human_injector` 注入一条临时 HumanMessage（`qq-follow` 段，跟 `qq_bridge_reply` 一样的路子；`human_injector` 不可用时退回系统提示词段），告诉模型什么时候开窗、怎么填时长与概率、以及当前窗口剩余情况。
 - **快照**：最多带 `snapshot.unread_limit` 条未读，按 `snapshot.max_chars` 预算从最旧的开始省略（省略条数写在正文里）；每条带 `[HH:MM:SS · 多久以前]` 前缀；最新一条超过 `old_message_minutes` 会附「这是旧账」提醒；头部有唤醒理由、未读条数、已读水位与「你看到的不是全部」。
 - **水位**：`reply` 发送成功后才把该会话的已读水位推进到本窗最后一条；发送失败不推进。
 - 自动群回复超过 `max_reply_chars` 时整条不发送，私聊不受此限制。
@@ -345,7 +346,7 @@ await easier_send("group", 977469324, [{"type": "text", "data": {"text": "在的
 | `meme_ops` | 表情包素材库：归档 / 发送 / 按 hash 删除（sqlite）。0.7.0 从 `miaoli_bot/plugins/` 迁入 —— 它发送时依赖 `easier_send`，本来就是 QQ 专属；0.11.0 起可用表情清单写进 `human_injector` 的注入表（依赖该子插件；0.12.0 起按当前会话的 `thread_id` 分层写入），`meme-helper` 帮助文档仍走 `prompts` |
 | `persona_ops` | 按场景给模型一条**可选的**拟人表达提示：默认只开「被逗」和「自嘲」两类信号（正经 / 亲近两类也能配，但实测要么冗余要么把人设推偏），再过冷却与概率（默认 0.6），每轮最多一条、上一轮自动撤销；只管 QQ，提示写成「如果气氛合适，可以…」的建议而不是命令。依赖 `human_injector` 的按会话注入表。默认关闭（根配置 `enabled: false`），默认值见 `plugins/persona_ops/config.example.yaml` |
 | `poke_ops` | 隔一阵给模型一条**可选的**戳一戳提示：同一会话按 `interval_minutes`（默认 10 分钟）限流，提示写进 `human_injector` 的按会话注入表、回合结束就撤掉，戳不戳由模型自己决定（动作走 `qq_platform_tools` 的 `send_poke`）。默认关闭（根配置 `enabled: false`），默认值见 `plugins/poke_ops/config.example.yaml` |
-| `qq_platform_tools` | 发消息 / 收文件 / 查消息 / 撤回 / 戳一戳 / 语音转文字 |
+| `qq_platform_tools` | 发消息 / 收文件 / 查消息 / 撤回 / 戳一戳 / 语音转文字 / `qq_channel_listen` 开关注跟窗口 |
 
 五个子插件 0.16.6 起都按主包 0.60.0 的新约定写：目录下 `manifest.toml`（`[metadata]` 的 `name` / `version` / `description`、`[dependence]` 的 `pip` / `mpm`、`[entry]` 的 `entry_cls` / `entry_module`），入口类继承 `miaoli_plugin.BasePlugin`，实现 `async onload()` / `async unload()`；配置读 `self.ctx.config`、开关读 `self.ctx.enabled`，不再读插件目录里的 `config.yaml`。上面各条的 `config.example.yaml` 只是默认值参考，实际值写在根配置的 `plugins[].config`。
 

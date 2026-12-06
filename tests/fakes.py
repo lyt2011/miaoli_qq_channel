@@ -53,6 +53,7 @@ def make_config(**social_overrides):
 	follow = SimpleNamespace(
 		enable				= False,
 		duration_minutes	= 10,
+		default_probability	= 0.75,
 		min_interval_seconds= 3.0,
 		merge_quiet_seconds= 10.0,
 		reply_cooldown_seconds= 0.0,

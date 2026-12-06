@@ -44,9 +44,10 @@ social:                   # 会话社交状态机 diving / active（普通消息
     question: false       # 像在问 AI 的句子
     quote: false          # 有人引用消息（近似判定）
 
-follow:                   # 跟随：被叫之后的一段时间里，该会话的消息跳过随机策略、安静合并后再提交
-  enable: true            # 开跟随；关掉后只有被叫或随机概率才开窗
-  duration_minutes: 10    # 一次跟随最长持续（分钟），每次成功提交后重新计时
+follow:                   # 跟随：模型调 qq_channel_listen 开窗后，该会话的消息跳过随机策略、安静合并、按概率接话
+  enable: true            # 开跟随；关掉后模型没有开窗工具，只有被叫或随机概率才开窗
+  duration_minutes: 10    # 一次跟随窗口的时长上限（分钟）；实际时长由工具调用指定
+  default_probability: 0.75  # 工具没给 probability 时用的接话概率
   merge_quiet_seconds: 10.0       # 合并窗口：安静这么久才把这一串消息合并提交（连发不再各开一窗）
   reply_cooldown_seconds: 60.0  # 跟随中每两次回复之间的冷却（秒）；忙碌群里防半分钟接一次话 0 表示不冷却
   min_interval_seconds: 3.0       # 跟随中两次提交的最小间隔（秒）

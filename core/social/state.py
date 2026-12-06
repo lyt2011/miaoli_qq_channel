@@ -44,6 +44,9 @@ class SessionSocial:
 	state_since			: float				= 0.0
 	active_until		: float				= 0.0
 	follow_until		: float				= 0.0
+	follow_probability	: float				= 0.75
+	follow_rolled_at	: float				= float("-inf")
+	follow_rolled_hit	: bool				= True
 	pending				: Optional[WakeDecision]	= None
 	chance_rolled_at	: float				= float("-inf")
 	submitted			: Deque[float]		= field(default_factory=deque)
@@ -117,6 +120,14 @@ class SocialStore:
 		if not self.is_following(thread_id, config, now):
 			return None
 		
+		# 跟随窗口里每一批消息只摇一次概率 摇不中就只记录 下次一并看到
+		if session.follow_rolled_at != session.last_message_at:
+			session.follow_rolled_at	= session.last_message_at
+			session.follow_rolled_hit	= roll_chance(session.follow_probability)
+		
+		if not session.follow_rolled_hit:
+			return None
+		
 		# 跟随里的消息不走缓冲区默认静默/随机策略 下个 tick 就交 由跟随自己的限流兜底
 		return WakeDecision(WakeReason.FOLLOW, PRIORITY[WakeReason.FOLLOW], now)
 	
@@ -153,7 +164,7 @@ class SocialStore:
 	
 	def on_submit(self, thread_id: str, now: float, decision: WakeDecision, config: Any) -> None:
 		
-		"""提交成功后记账：清 pending、置在途、记一次提交、续跟随计时"""
+		"""提交成功后记账：清 pending、置在途、记一次提交"""
 		
 		session = self.session(thread_id)
 		session.pending = None
@@ -165,8 +176,6 @@ class SocialStore:
 			session.chance_rolled_at = now
 		
 		self._enter_active(session, config, now)
-		if decision.reason is WakeReason.FOLLOW:
-			session.follow_until = now + config.follow.duration_minutes * 60.0
 	
 	def on_reply_finished(self, thread_id: str, ok: bool, now: float, config: Any) -> None:
 		
@@ -181,8 +190,6 @@ class SocialStore:
 		session.last_reply_at = now
 		session.replied.append(now)
 		self._enter_active(session, config, now)
-		if config.follow.enable:
-			session.follow_until = now + config.follow.duration_minutes * 60.0
 		
 		return None
 	
@@ -227,19 +234,106 @@ class SocialStore:
 		
 		"""该会话是否处于跟随中 跟随里的消息跳过缓冲默认策略
 		
-		跟随由「回复完成」或「跟随中的一次提交」开启 被叫进入 active 本身还不算
+		跟随窗口只由模型调开窗工具开启 回复完成或被叫都不再自动续窗口
 		"""
 		
 		session = self.session(thread_id)
 		return config.follow.enable and session.state is ChatState.ACTIVE and now < session.follow_until
 	
+	def set_follow(
+		self,
+		thread_id	: str,
+		minutes		: float,
+		probability	: float,
+		now			: float,
+		config		: Any,
+	) -> SessionSocial:
+		
+		"""模型调开窗工具：把该会话放进跟随 窗口时长与接话概率由这次调用决定"""
+		
+		session	= self.session(thread_id)
+		window	= max(1.0, min(240.0, float(minutes))) * 60.0
+		
+		session.state				= ChatState.ACTIVE
+		session.state_since			= now
+		session.active_until		= max(session.active_until, now + window)
+		session.follow_until		= now + window
+		session.follow_probability	= max(0.0, min(1.0, float(probability)))
+		session.follow_rolled_at	= float("-inf")
+		session.follow_rolled_hit	= True
+		session.pending				= None
+		
+		return session
+	
+	def clear_follow(self, thread_id: str) -> None:
+		
+		"""模型调开窗工具关窗：只清跟随窗口 聊天状态让 expire 自己回落"""
+		
+		session = self.session(thread_id)
+		session.follow_until		= 0.0
+		session.follow_rolled_at	= float("-inf")
+		session.follow_rolled_hit	= True
+		
+		return None
+	
+	def listen_command(
+		self,
+		thread_id	: str,
+		minutes		: Optional[float],
+		probability	: Optional[float],
+		off			: bool,
+		now			: float,
+		config		: Any,
+	) -> Dict[str, object]:
+		
+		"""开窗工具的全部判定 返回给模型看的结果字典"""
+		
+		if not config.follow.enable:
+			return {"ok": False, "reason": "follow-disabled"}
+		
+		if off:
+			self.clear_follow(thread_id)
+			return {"ok": True, "listening": None}
+		
+		if minutes is None:
+			return {"ok": True, "listening": self.follow_status(thread_id, now, config)}
+		
+		if minutes <= 0 or minutes > 240:
+			return {"ok": False, "reason": "invalid-minutes"}
+		
+		chance = config.follow.default_probability if probability is None else probability
+		
+		if chance < 0 or chance > 1:
+			return {"ok": False, "reason": "invalid-probability"}
+		
+		self.set_follow(thread_id, minutes, chance, now, config)
+		
+		return {"ok": True, "listening": self.follow_status(thread_id, now, config)}
+	
+	def follow_status(self, thread_id: str, now: float, config: Any) -> Optional[Dict[str, float]]:
+		
+		"""跟随窗口的剩余情况 没在跟随返回 None"""
+		
+		if not self.is_following(thread_id, config, now):
+			return None
+		
+		session = self.session(thread_id)
+		
+		return {
+			"remaining_minutes": round((session.follow_until - now) / 60.0, 1),
+			"probability": session.follow_probability,
+		}
+	
 	def _enter_active(self, session: SessionSocial, config: Any, now: float) -> None:
 		
-		"""被叫到或刚发完言都算进入跟随 时长由 follow.duration_minutes 决定 每次提交后重算"""
+		"""被叫到或刚发完言都算聊天中 时长由 follow.duration_minutes 决定 每次提交后重算
+		
+		取 max 是为了别把模型开的长窗口缩短：窗口 60 分钟而配置 10 分钟时 提交一次不该把窗口掐掉
+		"""
 		
 		session.state		= ChatState.ACTIVE
 		session.state_since	= now
-		session.active_until = now + config.follow.duration_minutes * 60.0
+		session.active_until = max(session.active_until, now + config.follow.duration_minutes * 60.0)
 	
 	def _prune_stamps(self, stamps: Deque[float], now: float) -> None:
 		while stamps and now - stamps[0] > HOUR_SECONDS:

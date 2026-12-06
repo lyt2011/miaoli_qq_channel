@@ -125,7 +125,7 @@ class SessionBuffer:
 | 状态 | 含义 | 行为 |
 | --- | --- | --- |
 | `diving` | 潜水，平时状态 | 只有命中「必须回」的唤醒条件才进 active 并提交 |
-| `active` | 聊天中 / 跟随 | 回复成功后进入跟随；跟随里消息跳过 `chance`，安静 `follow.merge_quiet_seconds` 后合并提交（受 `follow.*` 限流、回复冷却与时长约束）；`follow.enable: false` 时不自动接话 |
+| `active` | 聊天中 / 跟随 | 回复成功后只是留在聊天中；模型调 `qq_channel_listen` 才开跟随窗口。跟随里消息跳过 `chance`，安静 `follow.merge_quiet_seconds` 后按窗口 `probability` 决定接不接；受 `follow.*` 限流、回复冷却与窗口时长约束；`follow.enable: false` 时工具不可用 |
 | `retreating` | 退场中（可选，默认不开） | 说一句退场话后回 diving |
 
 ### 5.2 转移表
@@ -135,7 +135,7 @@ class SessionBuffer:
 | diving | 命中 addressed（@ / 昵称 / 私聊） | active | 立即可提交（受限流） |
 | diving | 命中关键词 / 引用 / 提问 / 戳 | active | 同上（按权重排队） |
 | diving | 未命中，摇中 `chance` 且过冷却 | active | 提交一窗 |
-| active | 进入跟随（回复完成）后又有未读消息 | active | 安静 `follow.merge_quiet_seconds` 后合并提交一窗（受 `follow.min_interval_seconds` / `follow.reply_cooldown_seconds` / 每分/每时上限约束） |
+| active | 模型调 `qq_channel_listen` 开窗后又有未读消息 | active | 安静 `follow.merge_quiet_seconds` 后按窗口概率决定接不接，接了才提交一窗（受 `follow.min_interval_seconds` / `follow.reply_cooldown_seconds` / 每分/每时上限约束） |
 | active | 活跃超过 `active_max_minutes`(随机 15~30) | retreating / diving | 可选取场话，否则直接回 diving |
 | active | 冷场 `idle_minutes`(6) | active | 默认**不**试探（配置可开：25% 概率试探一句） |
 | 任意 | 被 @ / 被叫名字 | active | 重置活跃计时 |
@@ -144,7 +144,7 @@ class SessionBuffer:
 
 1. **一个会话同一时刻最多一个在途窗口**：提交后置 `in_flight`，`reply()` 或失败回调后清；在途期间新消息继续攒，不提交。
 2. **普通会话说完话要等 `quiet`(8s) 静默**才评估下一次提交；**跟随中的会话用更长的 `follow.merge_quiet_seconds` 合并窗口**，连发的一串消息合并成一窗提交。
-3. **跟随是一次「回复完成」开启的时间窗**：`follow.duration_minutes` 内，消息不走缓冲默认策略；被叫进入 active 本身还不算跟随，避免刚被 @ 就抢话。
+3. **跟随窗口由模型调工具开启**：`qq_channel_listen(minutes, probability)` 开、`off: true` 关；窗口内消息不走缓冲默认策略，每批消息只摇一次接话概率（摇不中只记录，下次一并看到）。回复完成或被叫都不再自动续窗口。
 4. **所有提交都要过限流**（见 6.3），超限就攒着，不丢消息；跟随用 `follow.*` 自己的限流，普通窗口用 `social.*`。
 5. **跟随不再按消息计数**：`followup_minutes` / `followup_messages` 两个配置项删除；跟随节奏由 `follow.*` 的时长、最小间隔与每分/每时上限控制。
 
@@ -238,9 +238,10 @@ social:
   max_submit_per_minute: 1
   max_submit_per_hour: 12
   idle_minutes: 6
-follow:                     # 跟随：被叫之后的一段时间 消息跳过随机策略 安静合并后再提交
+follow:                     # 跟随：模型调 qq_channel_listen 开窗后 消息跳过随机策略 安静合并、按概率接话
   enable: true
-  duration_minutes: 10      # 每次提交后重新计时
+  duration_minutes: 10      # 窗口时长上限；实际时长由工具调用指定
+  default_probability: 0.75 # 工具没给 probability 时用这个
   merge_quiet_seconds: 10   # 合并窗口：安静这么久才合并提交（连发并成一窗）
   reply_cooldown_seconds: 60  # 跟随中两次回复之间的冷却（忙碌群里防半分钟接一次话）
   min_interval_seconds: 3
@@ -367,5 +368,13 @@ submit:
 | --- | --- | --- |
 | 跟随下消息「下个 tick 直接提交」 | 新增 `follow.merge_quiet_seconds`（默认 10 秒）：安静满这个时间才把这段时间的消息合并提交 | 连发的 @ / 刷屏会让每一轮跑图结束就立刻再开一窗，观感是「一直刷」；合并窗口把一串消息并成一窗，跑图次数显著下降 |
 | 被叫窗口与跟随窗口用两套静默 | 跟随里被叫窗口也走 `follow.merge_quiet_seconds`，非跟随时才用 `social.quiet` | 只要处于跟随，节奏就该按跟随的统一窗口攒批 |
+
+### 16.4 0.17.0 工具开窗
+
+| 设计稿 | 实际 | 原因 |
+| --- | --- | --- |
+| 回复完成后自动进入跟随 | 改成模型调 `qq_channel_listen` 开关窗口 | 自动跟随总是「白送」一轮接力，模型没法按话题重要程度决定跟不跟、跟多久、接话多积极；桥渠道的 `qq_bridge_listen` 这套更可控 |
+| 跟随里消息一律下个 tick 提交 | 每批消息按窗口 `probability` 摇一次，摇不中只记录 | 群里热闹时跟着每条都接话太吵；概率让模型自己表态「重要就 0.9、普通 0.75、不想插话 0.4」 |
+| 跟随提示写在 system prompt | 每轮经 `human_injector` 注入临时 HumanMessage（`qq-follow` 段，含当前剩余时长与概率）；`human_injector` 不可用时退回 `prompts` 段 | 跟 `qq_bridge_reply` 一致：临时消息每轮重渲染、不落 checkpoint，系统提示词保持稳定不撞前缀缓存 |
 
 其它确认一致的点：Buffer 上限只丢最旧的未寻址消息、水位只前进、发送成功才推进水位、提交闸门（静默 / 不在途 / 限流）、每秒 tick 的单调度任务、`ready` 每会话一条且满了下一 tick 再试。
