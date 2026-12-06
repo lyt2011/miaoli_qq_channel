@@ -2,7 +2,7 @@ QQ 平台工具 —— 把消息 / 文件发回 QQ，以及查询、撤回。
 
 | 工具 | 作用 |
 | --- | --- |
-| `send_message_to_qq` | 给 QQ 好友或群发送消息 |
+| `send_message_to_qq` | 给 QQ 好友或群发送消息；同一会话的纯文本会被拒绝（请用最终回复，自动分条）；发往别的会话的纯文本按空行分条 |
 | `download_qq_file` | 下载 QQ 平台发来的文件到本地 |
 | `query_qq_message` | 按消息 ID 查询消息详情 |
 | `delete_qq_message` | 撤回指定消息 |

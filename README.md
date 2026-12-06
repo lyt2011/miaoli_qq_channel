@@ -55,6 +55,8 @@ QQChannel.reply(platform, thread_id, content)      剥 markdown → 按空行切
 
 **为什么一轮跑图会发好几条**：主包的 agent 是一轮多步的工具循环，模型可以在一轮里先后调用 `send_message_to_qq` / `send_meme_to_qq` / `send_poke` 编排气泡，最后返回最终回复。`send_budget` 给一轮里的文字 / 表情包 / 戳一戳各设了一个上限，超了就返回「本轮次数已用完，把剩下的话放进最终回复」，避免模型被主包的「注入新 HumanMessage」触发得一直发。
 
+**为什么同会话的正文不能再走 `send_message_to_qq`**：工具的 `mode` + `chat_id` 拼出的 thread_id 跟当前会话一致、且 `messages` 全是 `text` 时，直接返回一段帮助文本拒绝发送。正文只能作为最终回复返回——分条、`send_budget`、发送频率与状态机收尾都挂在最终回复那条路上，工具发出来会全部绕过去（曾经因此出现「整段话塞成一个气泡」）。带图片 / 表情 / `@` / 回复 / 文件的消息仍然放行，发往别的会话的纯文本也放行（按空行分条）。
+
 **为什么不再「一条消息一次跑图」**：普通消息只进队列与状态判定，绝不直接提交；提交必须同时满足「静默 `quiet`」「不在途」「过每分钟/每小时上限」。只有**模型自己开了跟随窗口**的会话（调 `qq_channel_listen`），才会改用 `follow.*` 自己的合并窗口与限流：安静 `follow.merge_quiet_seconds`（默认 10 秒）后把这段时间的消息合并成一窗，再按窗口的 `probability` 决定这一批接不接话（没接的记录下次一并看到），连发的一串消息只跑一次图（默认限流 2/分、30/时，窗口时长由工具调用指定、最长 `duration_minutes` 上限）。回复完不会自动续窗。
 
 ## 目录结构
@@ -230,6 +232,7 @@ corpus:                 # 可选 语料录制 默认关
 - **快照**：最多带 `snapshot.unread_limit` 条未读，按 `snapshot.max_chars` 预算从最旧的开始省略（省略条数写在正文里）；每条带 `[HH:MM:SS · 多久以前]` 前缀；最新一条超过 `old_message_minutes` 会附「这是旧账」提醒；头部有唤醒理由、未读条数、已读水位与「你看到的不是全部」。
 - **水位**：`reply` 发送成功后才把该会话的已读水位推进到本窗最后一条；发送失败不推进。
 - 自动群回复超过 `max_reply_chars` 时整条不发送，私聊不受此限制。
+- 发送频率上限（`delivery.max_send_per_minute` / `max_send_per_hour`）只约束群聊；私聊不设上限，消息必须回。同一会话的纯文本走 `send_message_to_qq` 会被拒绝，必须作为最终回复返回。
 
 群聊语气提示是普通消息正文，不是主包 system prompt。渠道无法阻止主包运行本轮 LLM，也无法控制绕过自动 `reply()` 的主动发送工具。重启后社交状态与水位清空（回到潜水）。
 
@@ -292,9 +295,9 @@ await easier_send("group", 977469324, [{"type": "text", "data": {"text": "在的
 `reply` 逐条发送时受 `delivery.*` 约束：
 
 - **分条停顿**：相邻两条之间随机停 `burst_interval_min`~`burst_interval_max` 秒；`long_gap_probability` 概率换成 `long_gap_min`~`long_gap_max` 的长停顿。`burst_enable: false` 时不停顿。
-- **频率账本**：每个会话一个 `SendGate`，每分钟最多 `max_send_per_minute` 条、每小时 `max_send_per_hour` 条；超了本轮剩下的不发并记一条 warning（不重试、不排队）。
+- **频率账本**：每个群会话一个 `SendGate`，每分钟最多 `max_send_per_minute` 条、每小时最多 `max_send_per_hour` 条；超了本轮剩下的不发并记一条 warning（不重试、不排队，整轮都没发出去时水位照样推进，消息会丢）。**私聊不过这本账**。
 - 语音与文字都算一条，共用同一本账。
-- 私聊同样受发送上限约束；提交限流（`social.max_submit_*`）对私聊豁免。
+- 私聊既不受提交限流（`social.max_submit_*`）约束，也不受发送频率账本约束：私聊必须回。
 
 ## 语音（可选）
 

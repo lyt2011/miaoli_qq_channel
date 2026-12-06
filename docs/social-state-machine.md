@@ -344,7 +344,7 @@ submit:
 | 配置平铺在 `submit.*` | 拆到 `social.*` / `snapshot.*` / `delivery.*`，`submit` 只留白名单与回复上限 | 三块职责不同，平铺难读也难迁移 |
 | `recent_chat_limit` | `snapshot.unread_limit` + `snapshot.max_chars` | 同时限制条数与字数，避免一条长消息吃光预算 |
 | 回放测试用 `tests/replay/*.jsonl` | `tests/test_replay.py` 用合成时钟驱动，事件用 fake 对象 | 事件对象依赖 ncatbot，纯逻辑层用 fake 更稳、跑得更快；语义等价的提交序列断言保留 |
-| 私聊豁免「限流」 | 只豁免提交限流（`social.max_submit_*`、发言冷却）；发送频率 `delivery.max_send_*` 仍生效 | 私聊不该被攒批，但仍要防止刷屏 |
+| 私聊豁免「限流」 | 提交限流（`social.max_submit_*`、发言冷却）与发送频率 `delivery.max_send_*` 都豁免 | 私聊必须回，不该被攒批也不该被自己刷屏的账本吞掉 |
 | active 只在发言后进入 | 被叫唤醒命中时也进入 active | 被叫之后的连续对话不该重新从潜水开始；否则接一句就断，观感很差 |
 | 水位在 Delivery 里推进 | 在 `QQChannel.finish_reply()` 里推进（与 `SocialStore.on_reply_finished` 同一处） | 发送与状态收尾本来就在同一个 finally 里，拆开反而要跨层传状态 |
 
@@ -376,5 +376,12 @@ submit:
 | 回复完成后自动进入跟随 | 改成模型调 `qq_channel_listen` 开关窗口 | 自动跟随总是「白送」一轮接力，模型没法按话题重要程度决定跟不跟、跟多久、接话多积极；桥渠道的 `qq_bridge_listen` 这套更可控 |
 | 跟随里消息一律下个 tick 提交 | 每批消息按窗口 `probability` 摇一次，摇不中只记录 | 群里热闹时跟着每条都接话太吵；概率让模型自己表态「重要就 0.9、普通 0.75、不想插话 0.4」 |
 | 跟随提示写在 system prompt | 每轮经 `human_injector` 注入临时 HumanMessage（`qq-follow` 段，含当前剩余时长与概率）；`human_injector` 不可用时退回 `prompts` 段 | 跟 `qq_bridge_reply` 一致：临时消息每轮重渲染、不落 checkpoint，系统提示词保持稳定不撞前缀缓存 |
+
+### 16.5 0.17.1 / 0.17.2 发送路径收口
+
+| 现象 | 实际 | 原因 |
+| --- | --- | --- |
+| 模型用 `send_message_to_qq` 把整段正文塞成一个气泡 | 同一会话的纯文本直接拒绝（返回帮助文本）；发往别的会话的纯文本按空行分条 | 分条、`send_budget`、发送频率与状态机收尾都挂在最终回复那条路上，工具发出去会全部绕过 |
+| 私聊开着开着突然不理人 | 私聊 `send_pieces` 不再走 `SendGate` | 发送账本 8/分、60/时按会话算，活跃私聊很快打满；打满后整轮不发却推进水位，消息就丢了 |
 
 其它确认一致的点：Buffer 上限只丢最旧的未寻址消息、水位只前进、发送成功才推进水位、提交闸门（静默 / 不在途 / 限流）、每秒 tick 的单调度任务、`ready` 每会话一条且满了下一 tick 再试。

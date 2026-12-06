@@ -142,8 +142,8 @@ class QQChannel(BaseChannel):
 			if index:
 				await asyncio.sleep(burst_gap(config))
 			
-			# 发太多就停手 剩下的直接丢 记账留给日志
-			if not gate.acquire():
+			# 发太多就停手 剩下的直接丢 记账留给日志；私聊不设发送上限 必须回
+			if mode != "private" and not gate.acquire():
 				LOGGER.warning(f"{thread_id} 达到发送频率上限 本轮剩余 {len(pieces) - index} 条不发")
 				break
 			
